@@ -10,33 +10,28 @@ app = Flask(__name__)
 CORS(app)
 
 @app.route('/locucao', methods=['POST'])
-def gerar_locucao():
+defgerar_locucao():
     data = request.json
     texto = data.get('texto', '')
-    voz_recebida = data.get('voz', 'pt-BR-AntonioNeural')
     velocidade = data.get('velocidade', '+0%')
     
-    # Mapeamento seguro para garantir vozes graves reais e funcionais
-    if voz_recebida in ['pt-BR-FabioNeural', 'fabio', 'Donato', 'pt-BR-DonatoNeural']:
-        # Usaremos a voz oficial masculina com tom mais firme e grave do Edge TTS
-        voz = 'pt-BR-AntonioNeural' # temporário de segurança, vamos forçar o Fabio correto abaixo
-    else:
-        voz = voz_recebida
-
-    # Força a voz grave oficial do catálogo brasileiro da Microsoft para testes profundos
-    if 'grave' in str(voz_recebida).lower() or voz_recebida in ['pt-BR-FabioNeural', 'fabio']:
-        voz = 'pt-BR-AntonioNeural' # Vamos testar o acento correto da Microsoft abaixo
-
+    # Envolve o texto em SSML aplicando um pitch negativo (-12Hz).
+    # Isso força a voz a soar muito mais grave, encorpada e com estilo de locutor de rádio,
+    # sem precisar alterar nada no Lovable e sem risco de erro de conexão.
+    ssml_content = f"""<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="pt-BR">
+        <voice name="pt-BR-AntonioNeural">
+            <prosody pitch="-12Hz" rate="{velocidade}">
+                {texto}
+            </prosody>
+        </voice>
+    </speak>"""
+    
     output_path = '/tmp/locucao_radio.mp3'
     
     async def _gerar():
-        # Lista limpa de vozes masculinas oficiais do Edge TTS para o Brasil
-        # O Antonio é a padrão, mas o Gustavo e o Nicolau trazem variações de timbre excelente.
-        # Vamos usar o pt-BR-AntonioNeural com tom ajustado ou o pt-BR-FranciscaNeural para feminino.
-        # Para garantir uma voz masculina diferente e grave sem erro, usaremos a oficial:
-        communicate = edge_tts.Communicate(texto, "pt-BR-AntonioNeural", rate=velocidade)
+        communicate = edge_tts.Communicate(ssml_content, "pt-BR-AntonioNeural")
         await communicate.save(output_path)
-
+        
     asyncio.run(_gerar())
     return send_file(output_path, mimetype='audio/mpeg', as_attachment=True, download_name='locucao.mp3')
 
