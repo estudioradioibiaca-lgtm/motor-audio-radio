@@ -15,18 +15,34 @@ def gerar_locucao():
     texto = data.get('texto', '')
     velocidade = data.get('velocidade', '+0%')
     
-    # Usamos a voz do Gustavo (pt-BR-GustavoNeural), que possui um timbre 
-    # masculino mais encorpado e grave do que o Antônio, garantindo uma voz distinta.
-    voz_grave = "pt-BR-GustavoNeural"
+    # SSML otimizado para ajustar o pitch do Antonio de forma natural e grave (-6Hz)
+    ssml_content = f"""<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="pt-BR">
+        <voice name="pt-BR-AntonioNeural">
+            <prosody pitch="-6Hz" rate="{velocidade}">
+                {texto}
+            </prosody>
+        </voice>
+    </speak>"""
     
     output_path = '/tmp/locucao_radio.mp3'
     
     async def _gerar():
-        communicate = edge_tts.Communicate(texto, voz_grave, rate=velocidade)
+        communicate = edge_tts.Communicate(ssml_content, "pt-BR-AntonioNeural")
         await communicate.save(output_path)
         
-    asyncio.run(_gerar())
-    return send_file(output_path, mimetype='audio/mpeg', as_attachment=True, download_name='locucao.mp3')
+    try:
+        asyncio.run(_gerar())
+        return send_file(output_path, mimetype='audio/mpeg', as_attachment=True, download_name='locucao.mp3')
+    except Exception as e:
+        # Fallback de segurança caso o SSML falhe em algum texto específico
+        try:
+            async def _gerar_simples():
+                com_simples = edge_tts.Communicate(texto, "pt-BR-AntonioNeural", rate=velocidade)
+                await com_simples.save(output_path)
+            asyncio.run(_gerar_simples())
+            return send_file(output_path, mimetype='audio/mpeg', as_attachment=True, download_name='locucao.mp3')
+        except Exception as ex:
+            return {"erro": str(ex)}, 500
 
 @app.route('/baixar', methods=['POST'])
 def baixar_musicas():
