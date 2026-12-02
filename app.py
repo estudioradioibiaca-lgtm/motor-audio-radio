@@ -15,34 +15,17 @@ def gerar_locucao():
     texto = data.get('texto', '')
     velocidade = data.get('velocidade', '+0%')
     
-    # SSML otimizado para ajustar o pitch do Antonio de forma natural e grave (-6Hz)
-    ssml_content = f"""<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="pt-BR">
-        <voice name="pt-BR-AntonioNeural">
-            <prosody pitch="-6Hz" rate="{velocidade}">
-                {texto}
-            </prosody>
-        </voice>
-    </speak>"""
+    # Usamos a voz padrão limpa, garantindo zero códigos lidos no áudio
+    voz_selecionada = "pt-BR-AntonioNeural"
     
     output_path = '/tmp/locucao_radio.mp3'
     
     async def _gerar():
-        communicate = edge_tts.Communicate(ssml_content, "pt-BR-AntonioNeural")
+        communicate = edge_tts.Communicate(texto, voz_selecionada, rate=velocidade)
         await communicate.save(output_path)
         
-    try:
-        asyncio.run(_gerar())
-        return send_file(output_path, mimetype='audio/mpeg', as_attachment=True, download_name='locucao.mp3')
-    except Exception as e:
-        # Fallback de segurança caso o SSML falhe em algum texto específico
-        try:
-            async def _gerar_simples():
-                com_simples = edge_tts.Communicate(texto, "pt-BR-AntonioNeural", rate=velocidade)
-                await com_simples.save(output_path)
-            asyncio.run(_gerar_simples())
-            return send_file(output_path, mimetype='audio/mpeg', as_attachment=True, download_name='locucao.mp3')
-        except Exception as ex:
-            return {"erro": str(ex)}, 500
+    asyncio.run(_gerar())
+    return send_file(output_path, mimetype='audio/mpeg', as_attachment=True, download_name='locucao.mp3')
 
 @app.route('/baixar', methods=['POST'])
 def baixar_musicas():
