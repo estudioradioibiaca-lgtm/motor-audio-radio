@@ -1,9 +1,29 @@
 import os
+import asyncio
 import zipfile
 from flask import Flask, request, send_file
+from flask_cors import CORS
 import yt_dlp
+import edge_tts
 
 app = Flask(__name__)
+CORS(app)
+
+@app.route('/locucao', methods=['POST'])
+def gerar_locucao():
+    data = request.json
+    texto = data.get('texto', '')
+    voz = data.get('voz', 'pt-BR-AntonioNeural')
+    velocidade = data.get('velocidade', '+0%')
+
+    output_path = '/tmp/locucao_radio.mp3'
+
+    async def _gerar():
+        communicate = edge_tts.Communicate(texto, voz, rate=velocidade)
+        await communicate.save(output_path)
+
+    asyncio.run(_gerar())
+    return send_file(output_path, mimetype='audio/mpeg', as_attachment=True, download_name='locucao.mp3')
 
 @app.route('/baixar', methods=['POST'])
 def baixar_musicas():
