@@ -14,21 +14,33 @@ def gerar_locucao():
     data = request.json
     texto = data.get('texto', '')
     voz = data.get('voz', 'pt-BR-AntonioNeural')
-    
-    # Se a interface enviar a voz antiga com erro, redireciona automaticamente para uma voz válida
-    if voz in ['pt-BR-FabioNeural', 'fabio']:
-        voz = 'pt-BR-DonatoNeural'
-        
     velocidade = data.get('velocidade', '+0%')
     
     output_path = '/tmp/locucao_radio.mp3'
     
     async def _gerar():
-        communicate = edge_tts.Communicate(texto, voz, rate=velocidade)
-        await communicate.save(output_path)
+        # Tenta gerar com a voz escolhida, se falhar tenta a voz Antonio de segurança
+        vozes_para_tentar = [voz, 'pt-BR-AntonioNeural', 'pt-BR-FranciscaNeural']
+        sucesso = False
         
-    asyncio.run(_gerar())
-    return send_file(output_path, mimetype='audio/mpeg', as_attachment=True, download_name='locucao.mp3')
+        for v in vozes_para_tentar:
+            try:
+                communicate = edge_tts.Communicate(texto, v, rate=velocidade)
+                await communicate.save(output_path)
+                sucesso = True
+                break
+            except Exception as e:
+                print(f"Tentativa com voz {v} falhou: {e}")
+                continue
+                
+        if not sucesso:
+            raise Exception("Todas as tentativas de voz falharam.")
+
+    try:
+        asyncio.run(_gerar())
+        return send_file(output_path, mimetype='audio/mpeg', as_attachment=True, download_name='locucao.mp3')
+    except Exception as e:
+        return {"erro": str(e)}, 500
 
 @app.route('/baixar', methods=['POST'])
 def baixar_musicas():
