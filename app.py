@@ -14,14 +14,19 @@ def gerar_locucao():
     data = request.json
     texto = data.get('texto', '')
     voz = data.get('voz', 'pt-BR-AntonioNeural')
+    
+    # Se a interface enviar a voz antiga com erro, redireciona automaticamente para uma voz válida
+    if voz in ['pt-BR-FabioNeural', 'fabio']:
+        voz = 'pt-BR-DonatoNeural'
+        
     velocidade = data.get('velocidade', '+0%')
-
+    
     output_path = '/tmp/locucao_radio.mp3'
-
+    
     async def _gerar():
         communicate = edge_tts.Communicate(texto, voz, rate=velocidade)
         await communicate.save(output_path)
-
+        
     asyncio.run(_gerar())
     return send_file(output_path, mimetype='audio/mpeg', as_attachment=True, download_name='locucao.mp3')
 
@@ -29,10 +34,10 @@ def gerar_locucao():
 def baixar_musicas():
     data = request.json
     lista_musicas = data.get('musicas', [])
-
+    
     output_dir = '/tmp/downloads'
     os.makedirs(output_dir, exist_ok=True)
-
+    
     baixados = []
     for musica in lista_musicas:
         ydl_opts = {
@@ -51,10 +56,10 @@ def baixar_musicas():
                 info = ydl.extract_info(query, download=True)
                 if 'entries' in info:
                     info = info['entries'][0]
-
+                
                 mp3_filename = os.path.join(output_dir, f"{info['id']}.mp3")
                 final_name = os.path.join(output_dir, f"{musica}.mp3".replace('/', '-'))
-
+                
                 if os.path.exists(mp3_filename):
                     os.rename(mp3_filename, final_name)
                     baixados.append(final_name)
@@ -66,7 +71,7 @@ def baixar_musicas():
         for file in baixados:
             if os.path.exists(file):
                 zipf.write(file, os.path.basename(file))
-
+            
     return send_file(zip_path, as_attachment=True, download_name='pacote_musicas.zip')
 
 if __name__ == '__main__':
