@@ -15,19 +15,14 @@ def gerar_locucao():
     texto = data.get('texto', '')
     velocidade = data.get('velocidade', '+0%')
     
-    # Envolve o texto em SSML aplicando um pitch negativo para encorpar e deixar a voz grave
-    ssml_content = f"""<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="pt-BR">
-        <voice name="pt-BR-AntonioNeural">
-            <prosody pitch="-10Hz" rate="{velocidade}">
-                {texto}
-            </prosody>
-        </voice>
-    </speak>"""
+    # Usamos a voz do Gustavo (pt-BR-GustavoNeural), que possui um timbre 
+    # masculino mais encorpado e grave do que o Antônio, garantindo uma voz distinta.
+    voz_grave = "pt-BR-GustavoNeural"
     
     output_path = '/tmp/locucao_radio.mp3'
     
     async def _gerar():
-        communicate = edge_tts.Communicate(ssml_content, "pt-BR-AntonioNeural")
+        communicate = edge_tts.Communicate(texto, voz_grave, rate=velocidade)
         await communicate.save(output_path)
         
     asyncio.run(_gerar())
