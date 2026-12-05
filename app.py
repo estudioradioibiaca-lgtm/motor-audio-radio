@@ -2,14 +2,17 @@ import os
 import re
 import asyncio
 import zipfile
+from datetime import datetime
 from flask import Flask, request, jsonify, send_file
 from flask_cors import CORS
 import yt_dlp
 import edge_tts
+from pydub import AudioSegment
 
 app = Flask(__name__)
 CORS(app)
 
+# Função auxiliar para limpar títulos de músicas
 def limpar_titulo(titulo):
     sujeiras = [
         r'\(Official Video\)', r'\[Official Video\]', r'\(Clipe Oficial\)',
@@ -27,16 +30,141 @@ def limpar_titulo(titulo):
 def gerar_locucao():
     data = request.json or {}
     texto = data.get('texto', '')
+    voz = data.get('voz', 'pt-BR-AntonioNeural')
     velocidade = data.get('velocidade', '+0%')
+    
     output_path = '/tmp/locucao_radio.mp3'
     
     async def _gerar():
-        communicate = edge_tts.Communicate(texto, "pt-BR-AntonioNeural", rate=velocidade)
+        communicate = edge_tts.Communicate(texto, voz, rate=velocidade)
         await communicate.save(output_path)
         
     try:
         asyncio.run(_gerar())
         return send_file(output_path, mimetype='audio/mpeg', as_attachment=True, download_name='locucao.mp3')
+    except Exception as e:
+        return jsonify({"erro": str(e)}), 500
+
+@app.route('/lote-locucao', methods=['POST'])
+def gerar_lote_locucao():
+    # Suporta o envio em lote (ex: blocos separados por datas) para retornar um ZIP com os MP3s nomeados como YYYY.MM.DD
+    data = request.json or {}
+    itens = data.get('itens', []) # Lista de dicionários: [{'data': '14/12', 'texto': '...'}, ...]
+    voz = data.get('voz', 'pt-BR-AntonioNeural')
+    velocidade = data.get('velocidade', '+0%')
+    
+    output_dir = '/tmp/lote_locucoes'
+    os.makedirs(output_dir, exist_ok=True)
+    
+    for f in os.listdir(output_dir):
+        try:
+            os.remove(os.path.join(output_dir, f))
+        except:
+            pass
+
+    ano_atual = datetime.now().year
+    arquivos_gerados = []
+
+    async def _gerar_item(texto, caminho_saida):
+        communicate = edge_tts.Communicate(texto, voz, rate=velocidade)
+        await communicate.save(caminho_saida)
+
+    for item in itens:
+        raw_data = item.get('data', '01/01')
+        texto = item.get('texto', '')
+        if not texto:
+            continue
+            
+        # Extrai dia e mês e monta o formato YYYY.MM.DD usando o ano corrente
+        match = re.search(r'(\d{1,2})[/\.-](\d{1,2})', raw_data)
+        if match:
+            dia, mes = match.groups()
+            nome_arquivo = f"{ano_atual}.{int(mes):02d}.{int(dia):02d}.mp3"
+        else:
+            nome_arquivo = f"{ano_atual}.01.01.mp3"
+
+        caminho_mp3 = os.path.join(output_dir, nome_arquivo)
+        
+        try:
+            asyncio.run(_gerar_item(texto, caminho_mp3))
+            if os.path.exists(caminho_mp3):
+                arquivos_gerados.append(caminho_mp3)
+        except Exception as e:
+            print(f"Erro no lote para data {raw_data}: {e}")
+
+    if not arquivos_gerados:
+        return jsonify({"erro": "Nenhum áudio foi gerado no lote."}), 400
+
+    zip_path = '/tmp/lote_locucoes.zip'
+    with zipfile.ZipFile(zip_path, 'w') as zipf:
+        for file in arquivos_gerados:
+            if os.path.exists(file):
+                zipf.write(file, os.path.basename(file))
+            
+    return send_file(zip_path, as_attachment=True, download_name='locucoes_lote.zip')
+
+@app.route('/ducking', methods=['POST'])
+def processar_ducking():
+    # Processa a mixagem com trilha, voz e aplicação de ducking com tempos customizables
+    try:
+        voz_file = request.files.get('voz')
+        trilha_file = request.files.get('trilha')
+        
+        intro_seg = float(request.form.get('intro', 3.0)) # Segundos antes da trilha abaixar
+        outro_seg = float(request.form.get('outro', 3.0)) # Segundos após a voz para a trilha subir
+        
+        if not voz_file or not trilha_file:
+            return jsonify({"erro": "Arquivos de voz e trilha são obrigatórios."}), 400
+
+        path_voz = '/tmp/voz_temp.mp3'
+        path_trilha = '/tmp/trilha_temp.mp3'
+        voz_file.save(path_voz)
+        trilha_file.save(path_trilha)
+
+        voz = AudioSegment.from_file(path_voz)
+        trilha = AudioSegment.from_file(path_trilha)
+
+        # Duração da locução
+        duracao_voz = len(voz) # em milissegundos
+        
+        # Ajusta a trilha: loop ou corte para acompanhar a voz + margens
+        tempo_total_desejado = duracao_voz + int((intro_seg + outro_seg) * 1000)
+        
+        if len(trilha) < tempo_total_desejado:
+            # Repete a trilha se for menor que o necessário
+            vezes = (tempo_total_desejado // len(trilha)) + 1
+            trilha = trilha * vezes
+            
+        trilha = trilha[:tempo_total_desejado]
+
+        # Aplica o Ducking (abaixa o volume da trilha nos trechos onde a voz está ativa)
+        # Volume normal nas pontas, e reduzido (-15dB) no miolo
+        intro_ms = int(intro_seg * 1000)
+        outro_ms = int(outro_seg * 1000)
+        
+        trilha_inicio = trilha[:intro_ms]
+        trilha_meio = trilha[intro_ms : len(trilha) - outro_ms] - 15  # Reduz em 15dB
+        trilha_fim = trilha[len(trilha) - outro_ms:]
+
+        trilha_ducked = trilha_inicio + trilha_meio + trilha_fim
+
+        # Posiciona a voz respeitando o tempo de intro
+        voz_posicionada = AudioSegment.silent(duration=intro_ms) + voz
+        
+        # Garante que a trilha e a voz tenham o mesmo tamanho para o overlay
+        if len(voz_posicionada) < len(trilha_ducked):
+            voz_posicionada = voz_posicionada + AudioSegment.silent(duration=len(trilha_ducked) - len(voz_posicionada))
+        else:
+            trilha_ducked = trilha_ducked + AudioSegment.silent(duration=len(voz_posicionada) - len(trilha_ducked))
+
+        # Mixagem final
+        mix = trilha_ducked.overlay(voz_posicionada)
+        
+        output_final = '/tmp/final_ducking.mp3'
+        mix.export(output_final, format='mp3', bitrate='320k')
+
+        return send_file(output_final, mimetype='audio/mpeg', as_attachment=True, download_name='locucao_com_trilha.mp3')
+
     except Exception as e:
         return jsonify({"erro": str(e)}), 500
 
@@ -47,16 +175,11 @@ def analisar_faixas():
     linhas = [l.strip() for l in texto_entrada.split('\n') if l.strip()]
     
     faixas_extraidas = []
-    
     for linha in linhas:
         if linha.startswith('http://') or linha.startswith('https://'):
             if 'youtube.com' in linha or 'youtu.be' in linha:
                 try:
-                    ydl_opts = {
-                        'extract_flat': True,
-                        'noplaylist': False,
-                        'quiet': True
-                    }
+                    ydl_opts = {'extract_flat': True, 'noplaylist': False, 'quiet': True}
                     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                         info = ydl.extract_info(linha, download=False)
                         if 'entries' in info:
@@ -66,7 +189,7 @@ def analisar_faixas():
                         elif info.get('title'):
                             faixas_extraidas.append(limpar_titulo(info['title']))
                 except Exception as e:
-                    print(f"Erro ao extrair link do YouTube {linha}: {e}")
+                    print(f"Erro ao extrair link do YouTube: {e}")
             else:
                 faixas_extraidas.append(linha)
         else:
