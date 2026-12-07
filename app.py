@@ -214,10 +214,11 @@ def baixar_musicas():
             'postprocessors': [{'key': 'FFmpegExtractAudio', 'preferredcodec': 'mp3', 'preferredquality': '320'}],
             'noplaylist': True,
             'quiet': True,
-            'ignoreerrors': True
+            'ignoreerrors': True,
+            'extractor-args': {'youtube': {'player-client': ['android', 'web']}},
+            'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
         }
         
-        baixou = False
         try:
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 info = ydl.extract_info(f"ytsearch1:{termo}", download=True)
@@ -229,41 +230,22 @@ def baixar_musicas():
                     if os.path.exists(mp3_f):
                         os.rename(mp3_f, final_name)
                         baixados.append(final_name)
-                        baixou = True
                     else:
                         for arq in os.listdir(output_dir):
                             if arq.startswith(vid) and arq.endswith('.mp3'):
                                 os.rename(os.path.join(output_dir, arq), final_name)
                                 baixados.append(final_name)
-                                baixou = True
                                 break
-        except:
-            pass
-
-        if not baixou:
-            try:
-                texto_aviso = f"Atenção: A música {nome_original} está indisponível para download automático no momento."
-                temp_tts = os.path.join(output_dir, "temp_aviso.mp3")
-                
-                async def _gerar_aviso():
-                    communicate = edge_tts.Communicate(texto_aviso, "pt-BR-AntonioNeural")
-                    await communicate.save(temp_tts)
-                
-                asyncio.run(_gerar_aviso())
-                
-                if os.path.exists(temp_tts):
-                    os.rename(temp_tts, final_name)
-                    baixados.append(final_name)
-            except Exception as e:
-                print(f"Erro no fallback TTS: {e}")
+        except Exception as e:
+            print(f"Erro ao baixar {termo}: {e}")
 
     if not baixados:
-        return jsonify({"erro": "Erro ao gerar pacote de músicas."}), 400
+        return jsonify({"erro": "Nenhuma música pôde ser baixada do YouTube."}), 400
 
     zip_path = '/tmp/musicas_radio.zip'
     with zipfile.ZipFile(zip_path, 'w') as zipf:
         for file in baixados:
-            if os.path.exists(file) and os.path.getsize(file) > 0:
+            if os.path.exists(file) and os.path.getsize(file) > 1000:
                 zipf.write(file, os.path.basename(file))
             
     return send_file(zip_path, as_attachment=True, download_name='pacote.zip')
