@@ -14,10 +14,10 @@ CORS(app)
 
 def limpar_titulo(titulo):
     sujeiras = [
-        r'\(Official Video\)', r'\[Official Video\]', r'\(Clipe Oficial\)',
-        r'\[Clipe Oficial\]', r'\(Vídeo Oficial\)', r'\[Vídeo Oficial\]',
-        r'\(Audio Oficial\)', r'\[Audio Oficial\]', r'\(Lyric Video\)',
-        r'\(Ao Vivo\)', r'\[Ao Vivo\]', r'\b4K\b', r'\bHD\b', r'\b1080p\b'
+        r'\(Official Video\)', r'[Official Video]', r'\(Clipe Oficial\)',
+        r'[Clipe Oficial]', r'\(Vídeo Oficial\)', r'[Vídeo Oficial]',
+        r'\(Audio Oficial\)', r'[Audio Oficial]', r'\(Lyric Video\)',
+        r'\(Ao Vivo\)', r'[Ao Vivo]', r'\b4K\b', r'\bHD\b', r'\b1080p\b'
     ]
     limpo = titulo
     for padrao in sujeiras:
@@ -88,7 +88,7 @@ def gerar_lote_locucao():
             print(f"Erro no lote: {e}")
 
     if not arquivos_gerados:
-        return jsonify({"erro": "Nenhum áudio gerado."}), 400
+        return jsonify({"erro": "Nenhum áudio gerado no lote."}), 400
 
     zip_path = '/tmp/lote_locucoes.zip'
     with zipfile.ZipFile(zip_path, 'w') as zipf:
@@ -194,66 +194,6 @@ def baixar_musicas():
         if not musica:
             continue
         if isinstance(musica, dict):
-            termo = f"{musica.get('musica', '')} {musica.get('artista', '')}".replace(',', '').strip()
-        else:
-            termo = str(musica).replace(',', '').strip()
-            
-        if not termo:
-            continue
-
-        nome_seguro = re.sub(r'[\\/*?:"<>|]', '-', str(musica))
-        final_name = os.path.join(output_dir, f"{nome_seguro}.mp3")
-        
-        ydl_opts = {
-            'format': 'bestaudio/best',
-            'outtmpl': os.path.join(output_dir, '%(id)s.%(ext)s'),
-            'postprocessors': [{'key': 'FFmpegExtractAudio', 'preferredcodec': 'mp3', 'preferredquality': '320'}],
-            'noplaylist': True,
-            'quiet': True,
-            'ignoreerrors': True
-        }
-        
-        baixou = False
-        try:
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                info = ydl.extract_info(f"ytsearch1:{termo}", download=True)
-                if info and 'entries' in info and info['entries']:
-                    info = info['entries'][0]
-                if info and 'id' in info:
-                    vid = info['id']
-                    mp3_f = os.path.join(output_dir, f"{vid}.mp3")
-                    if os.path.exists(mp3_f):
-                        os.rename(mp3_f, final_name)
-                        baixados.append(final_name)
-                        baixou = True
-                    else:
-                        for arq in os.listdir(output_dir):
-                            if arq.startswith(vid) and arq.endswith('.mp3'):
-                                os.rename(os.path.join(output_dir, arq), final_name)
-                                baixados.append(final_name)
-                                baixou = True
-                                break
-        except:
-            pass
-
-        if not baixou:
-            try:
-                silencio = AudioSegment.silent(duration=3000)
-                silencio.export(final_name, format='mp3', bitrate='320k')
-                baixados.append(final_name)
-            except:
-                pass
-
-    if not baixados:
-        return jsonify({"erro": "Erro ao gerar pacote."}), 400
-
-    zip_path = '/tmp/musicas_radio.zip'
-    with zipfile.ZipFile(zip_path, 'w') as zipf:
-        for file in baixados:
-            if os.path.exists(file) and os.path.getsize(file) > 0:
-                zipf.write(file, os.path.basename(file))
-            
-    return send_file(zip_path, as_attachment=True, download_name='pacote.zip')
-
-if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=10000)
+            artista = musica.get('artista', '')
+            nome_musica = musica.get('musica', '')
+            termo = f"{
