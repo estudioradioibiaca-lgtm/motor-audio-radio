@@ -193,6 +193,7 @@ def baixar_musicas():
     for musica in lista_musicas:
         if not musica:
             continue
+            
         if isinstance(musica, dict):
             artista = musica.get('artista', '')
             nome_musica = musica.get('musica', '')
@@ -208,6 +209,9 @@ def baixar_musicas():
         nome_seguro = re.sub(r'[\\/*?:"<>|]', '-', nome_original)
         final_name = os.path.join(output_dir, f"{nome_seguro}.mp3")
         
+        is_url = termo.startswith('http://') or termo.startswith('https://')
+        query_alvo = termo if is_url else f"ytsearch1:{termo}"
+
         ydl_opts = {
             'format': 'bestaudio/best',
             'outtmpl': os.path.join(output_dir, '%(id)s.%(ext)s'),
@@ -219,9 +223,10 @@ def baixar_musicas():
             'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
         }
         
+        baixou = False
         try:
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                info = ydl.extract_info(f"ytsearch1:{termo}", download=True)
+                info = ydl.extract_info(query_alvo, download=True)
                 if info and 'entries' in info and info['entries']:
                     info = info['entries'][0]
                 if info and 'id' in info:
@@ -230,17 +235,19 @@ def baixar_musicas():
                     if os.path.exists(mp3_f):
                         os.rename(mp3_f, final_name)
                         baixados.append(final_name)
+                        baixou = True
                     else:
                         for arq in os.listdir(output_dir):
                             if arq.startswith(vid) and arq.endswith('.mp3'):
                                 os.rename(os.path.join(output_dir, arq), final_name)
                                 baixados.append(final_name)
+                                baixou = True
                                 break
         except Exception as e:
-            print(f"Erro ao baixar {termo}: {e}")
+            print(f"Erro ao descarregar {termo}: {e}")
 
     if not baixados:
-        return jsonify({"erro": "Nenhuma música pôde ser baixada do YouTube."}), 400
+        return jsonify({"erro": "O YouTube bloqueou a pesquisa automática neste servidor. Por favor, cole o link direto do YouTube da música."}), 400
 
     zip_path = '/tmp/musicas_radio.zip'
     with zipfile.ZipFile(zip_path, 'w') as zipf:
