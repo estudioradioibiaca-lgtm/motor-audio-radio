@@ -12,6 +12,13 @@ from pydub import AudioSegment
 app = Flask(__name__)
 CORS(app)
 
+# Configuração automática de cookies do YouTube se fornecidos no Render
+COOKIE_PATH = '/tmp/cookies.txt'
+cookies_env = os.environ.get('COOKIES_TXT')
+if cookies_env:
+    with open(COOKIE_PATH, 'w', encoding='utf-8') as f:
+        f.write(cookies_env)
+
 def limpar_titulo(titulo):
     sujeiras = [
         r'\(Official Video\)', r'\[Official Video\]', r'\(Clipe Oficial\)',
@@ -159,6 +166,8 @@ def analisar_faixas():
         if linha.startswith('http'):
             try:
                 ydl_opts = {'extract_flat': True, 'quiet': True}
+                if os.path.exists(COOKIE_PATH):
+                    ydl_opts['cookiefile'] = COOKIE_PATH
                 with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                     info = ydl.extract_info(linha, download=False)
                     if 'entries' in info:
@@ -223,6 +232,9 @@ def baixar_musicas():
             'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
         }
         
+        if os.path.exists(COOKIE_PATH):
+            ydl_opts['cookiefile'] = COOKIE_PATH
+        
         baixou = False
         try:
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
@@ -247,7 +259,7 @@ def baixar_musicas():
             print(f"Erro ao descarregar {termo}: {e}")
 
     if not baixados:
-        return jsonify({"erro": "O YouTube bloqueou a pesquisa automática neste servidor. Por favor, cole o link direto do YouTube da música."}), 400
+        return jsonify({"erro": "O YouTube bloqueou a pesquisa. Adicione os cookies na variável COOKIES_TXT do Render ou cole o link direto."}), 400
 
     zip_path = '/tmp/musicas_radio.zip'
     with zipfile.ZipFile(zip_path, 'w') as zipf:
