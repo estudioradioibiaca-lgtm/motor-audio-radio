@@ -32,11 +32,36 @@ def limpar_titulo(titulo):
     limpo = limpo.replace('–', '-').replace('—', '-')
     return re.sub(r'\s+', ' ', limpo).strip()
 
+def obter_voz_valida(voz_entrada):
+    """Converte nomes amigáveis da interface para os IDs corretos do edge-tts"""
+    if not voz_entrada:
+        return 'pt-BR-AntonioNeural'
+    
+    voz_lower = voz_entrada.lower()
+    if 'thalita' in voz_lower:
+        return 'pt-BR-ThalitaNeural'
+    if 'francisca' in voz_lower:
+        return 'pt-BR-FranciscaNeural'
+    if 'antonio' in voz_lower:
+        return 'pt-BR-AntonioNeural'
+    if 'daniel' in voz_lower:
+        return 'pt-BR-DanielNeural'
+    
+    # Se já vier no formato técnico correto
+    if 'neural' in voz_entrada:
+        return voz_entrada
+        
+    return 'pt-BR-AntonioNeural'
+
+@app.route('/ping', methods=['GET'])
+def ping():
+    return jsonify({"status": "online", "mensagem": "Servidor ativo e pronto!"}), 200
+
 @app.route('/locucao', methods=['POST'])
 def gerar_locucao():
     data = request.json or {}
     texto = data.get('texto', '')
-    voz = data.get('voz', 'pt-BR-AntonioNeural')
+    voz = obter_voz_valida(data.get('voz', 'pt-BR-AntonioNeural'))
     velocidade = data.get('velocidade', '+0%')
     output_path = '/tmp/locucao_radio.mp3'
     
@@ -54,7 +79,7 @@ def gerar_locucao():
 def gerar_lote_locucao():
     data = request.json or {}
     itens = data.get('itens', [])
-    voz = data.get('voz', 'pt-BR-AntonioNeural')
+    voz = obter_voz_valida(data.get('voz', 'pt-BR-AntonioNeural'))
     velocidade = data.get('velocidade', '+0%')
     
     output_dir = '/tmp/lote_locucoes'
@@ -225,7 +250,7 @@ def baixar_musicas():
             'format': 'bestaudio/best',
             'outtmpl': os.path.join(output_dir, '%(id)s.%(ext)s'),
             'postprocessors': [{'key': 'FFmpegExtractAudio', 'preferredcodec': 'mp3', 'preferredquality': '320'}],
-            'noplaylist': True,
+            'noplaylist': type(termo) == str,
             'quiet': True,
             'ignoreerrors': True,
             'extractor-args': {'youtube': {'player-client': ['android', 'web']}},
@@ -245,6 +270,7 @@ def baixar_musicas():
                     vid = info['id']
                     mp3_f = os.path.join(output_dir, f"{vid}.mp3")
                     if os.path.exists(mp3_f):
+                        os.path.join(output_dir, mp3_f)
                         os.rename(mp3_f, final_name)
                         baixados.append(final_name)
                         baixou = True
